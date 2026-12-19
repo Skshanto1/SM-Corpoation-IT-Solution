@@ -1,0 +1,273 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared hardened primitives ----
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'skshanto750099@gmail.com' ||
+        request.auth.token.email == 'skshanto940@gmail.com'
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // ---- Validation Blueprints (called on BOTH create & update) ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'company', 'address', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && isValidOptionalString(data, 'phone', 32)
+        && isValidOptionalString(data, 'company', 120)
+        && isValidOptionalString(data, 'address', 240)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidListing(data) {
+      return data.keys().hasAll([
+          'sellerId', 'sellerName', 'title', 'category', 'brand',
+          'condition', 'priceBdt', 'quantity', 'location', 'description',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sellerId', 'sellerName', 'title', 'category', 'brand',
+          'condition', 'priceBdt', 'quantity', 'location', 'description',
+          'specs', 'imageUrl', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 100
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 120
+        && data.category in ['ABB Electrical', 'Industrial Automation', 'Switchgear & Panels', 'IT Solutions']
+        && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60
+        && data.condition in ['New', 'Refurbished', 'Used - Tested']
+        && (data.priceBdt is int || data.priceBdt is float) && data.priceBdt > 0 && data.priceBdt <= 500000000
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 10000
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 80
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 1200
+        && isValidOptionalString(data, 'specs', 400)
+        && isValidOptionalString(data, 'imageUrl', 300)
+        && data.status in ['active', 'sold', 'removed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'buyerId', 'buyerName', 'buyerPhone', 'shippingAddress',
+          'city', 'paymentMethod', 'items', 'totalBdt', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'buyerId', 'buyerName', 'buyerPhone', 'shippingAddress',
+          'city', 'paymentMethod', 'notes', 'items', 'totalBdt',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.buyerId)
+        && data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 100
+        && data.buyerPhone is string && data.buyerPhone.size() >= 7 && data.buyerPhone.size() <= 32
+        && data.shippingAddress is string && data.shippingAddress.size() >= 5 && data.shippingAddress.size() <= 240
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && data.paymentMethod in ['Cash on Delivery', 'Bank Transfer', 'Corporate PO']
+        && isValidOptionalString(data, 'notes', 400)
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 20
+        && data.items[0] is map
+        && data.items[0].keys().hasAll(['id', 'title', 'priceBdt', 'quantity'])
+        && data.items[0].id is string && data.items[0].id.size() <= 128
+        && data.items[0].title is string && data.items[0].title.size() <= 140
+        && (data.totalBdt is int || data.totalBdt is float) && data.totalBdt > 0 && data.totalBdt <= 5000000000
+        && data.status in ['pending', 'confirmed', 'shipped', 'delivered', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll([
+          'userId', 'senderName', 'senderEmail', 'senderPhone',
+          'subject', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'senderName', 'senderEmail', 'senderPhone',
+          'company', 'subject', 'message', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.userId)
+        && data.senderName is string && data.senderName.size() >= 2 && data.senderName.size() <= 100
+        && data.senderEmail is string && data.senderEmail.size() >= 3 && data.senderEmail.size() <= 160
+        && data.senderPhone is string && data.senderPhone.size() >= 7 && data.senderPhone.size() <= 32
+        && isValidOptionalString(data, 'company', 120)
+        && data.subject is string && data.subject.size() >= 3 && data.subject.size() <= 140
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 1500
+        && data.status in ['open', 'reviewed', 'closed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- /users/{userId} (PII strictly owner/admin only) ----
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && (request.auth.uid == userId || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'company', 'address', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // ---- /listings/{listingId} (Active listings public, no PII) ----
+    match /listings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        existing().status == 'active' ||
+        (isSignedIn() && existing().sellerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if existing().status == 'active' ||
+        (isSignedIn() && existing().sellerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().sellerId == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidListing(incoming())
+        && incoming().sellerId == existing().sellerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'brand', 'condition', 'priceBdt',
+            'quantity', 'location', 'description', 'specs', 'imageUrl', 'status', 'updatedAt'
+          ])) ||
+          (
+            existing().sellerId == request.auth.uid
+            && existing().status == 'active'
+            && (
+              (incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'category', 'brand', 'condition', 'priceBdt',
+                'quantity', 'location', 'description', 'specs', 'imageUrl', 'updatedAt'
+              ])) ||
+              (incoming().status in ['sold', 'removed']
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+            )
+          )
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(listingId) && (
+        existing().sellerId == request.auth.uid || isAdmin()
+      );
+    }
+
+    // ---- /orders/{orderId} (PII strictly buyer/admin only) ----
+    match /orders/{orderId} {
+      allow get: if isSignedIn() && isValidId(orderId) && (
+        existing().buyerId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().buyerId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().buyerId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().buyerId == existing().buyerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt'])) ||
+          (
+            existing().buyerId == request.auth.uid
+            && existing().status == 'pending'
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // ---- /inquiries/{inquiryId} (PII strictly sender/admin only) ----
+    match /inquiries/{inquiryId} {
+      allow get: if isSignedIn() && isValidId(inquiryId) && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().userId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(inquiryId)
+        && isValidInquiry(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+  }
+}

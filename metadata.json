@@ -1,0 +1,6 @@
+{
+  "name": "SM Corporation & IT Solution",
+  "description": "Authorized ABB business partner in Bangladesh offering genuine electrical equipment, industrial automation, IT solutions, and a B2B buy & sell marketplace.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
